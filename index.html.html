@@ -117,6 +117,9 @@
             <span class="text-sm">⏱️</span>
             <span id="hud-timer" class="font-display text-sm sm:text-base font-black text-cyan-300 tracking-wide">10:00</span>
           </div>
+          <div class="flex items-center gap-1.5 bg-slate-900/75 backdrop-blur-md border-2 border-fuchsia-400/40 rounded-2xl px-3 py-1.5 shadow-lg" title="Current Attempt">
+            <span id="hud-attempt" class="font-display text-xs sm:text-sm font-black text-fuchsia-300">Try 1/3</span>
+          </div>
         </div>
       </div>
 
@@ -209,7 +212,7 @@
           CYBER SURFER
         </h1>
         <p class="text-sky-200 text-sm sm:text-base mt-1 font-medium">
-          3 Lives • 10:00 Limit • Every <span class="text-amber-300 font-bold">500 pts</span> triggers a <span class="text-fuchsia-300 font-bold">Quiz</span>!
+          3 Attempts Max • 3 Lives • 10:00 Limit • Quiz every <span class="text-amber-300 font-bold">500 pts</span>
         </p>
       </div>
 
@@ -240,6 +243,7 @@
           <input id="start-name-input" type="text" maxlength="16" placeholder="Enter your name..."
             class="w-full bg-slate-900/90 border-2 border-white/25 focus:border-cyan-400 rounded-2xl px-4 py-3 text-white text-center font-bold outline-none text-base shadow-inner" />
           <div id="start-name-error" class="text-xs text-rose-400 font-bold text-center hidden">Please enter your name to play!</div>
+          <div id="start-attempts-info" class="text-xs text-cyan-300 font-bold text-center mt-0.5">Attempts remaining: 3 / 3</div>
         </div>
         <button id="btn-start" class="btn-arcade w-full bg-gradient-to-b from-lime-400 to-emerald-500 border-4 border-lime-100 text-slate-950 font-display text-2xl sm:text-3xl font-black py-3.5 rounded-3xl tracking-wide cursor-pointer">
           ▶ PLAY NOW
@@ -344,6 +348,7 @@
         <div id="go-leaderboard-list" class="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-1"></div>
       </div>
 
+      <div id="go-attempts-badge" class="text-center text-xs font-bold text-amber-300 -mt-1"></div>
       <div class="flex gap-2.5">
         <button id="btn-restart" class="btn-arcade flex-1 bg-gradient-to-b from-lime-400 to-emerald-500 border-2 border-lime-100 text-slate-950 font-display text-xl font-black py-3 rounded-2xl cursor-pointer">
           ▶ PLAY AGAIN
@@ -366,10 +371,12 @@
     // ---------- CONSTANTS & CONFIG ----------
     const POWER_THRESHOLD = 500;
     const MAX_LIVES = 3;
+    const MAX_ATTEMPTS = 3;
+    const ATTEMPTS_KEY = 'cyber_surfer_attempts_v1';
     const GAME_TIME_LIMIT = 10 * 60;
     const QUIZ_TIME_LIMIT = 30;
     const LEADERBOARD_KEY = 'cyber_surfer_commerce_code_lb_v1';
-    const MAX_LEADERBOARD = 50;
+    const MAX_LEADERBOARD = 4500;
 
     const LANE_WIDTH = 3.2;
     const GRAVITY = 44;
@@ -593,7 +600,13 @@
       quizQuestion: document.getElementById('quiz-question'),
       quizOptions: document.getElementById('quiz-options'),
       quizFeedback: document.getElementById('quiz-feedback'),
-      btnMute: document.getElementById('btn-mute')
+      btnMute: document.getElementById('btn-mute'),
+      startAttemptsInfo: document.getElementById('start-attempts-info'),
+      goAttemptsBadge: document.getElementById('go-attempts-badge'),
+      hudAttempt: document.getElementById('hud-attempt'),
+      btnStart: document.getElementById('btn-start'),
+      btnRestart: document.getElementById('btn-restart'),
+      btnPauseRestart: document.getElementById('btn-pause-restart')
     };
 
     // ---------- THREE.JS 3D SCENE SETUP ----------
@@ -986,6 +999,7 @@
     let coins = 0;
     let distance = 0;
     let lives = MAX_LIVES;
+    let currentAttempt = 1;
     let timeLeft = GAME_TIME_LIMIT;
     let quizTimeLeft = QUIZ_TIME_LIMIT;
     let quizTimerInterval = null;
@@ -1072,9 +1086,68 @@
     async function refreshLiveLeaderboard() {
       const remote = await fetchLeaderboardFromSheet();
       if (remote) {
-        remote.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
-        saveLeaderboard(remote.slice(0, MAX_LEADERBOARD));
+        saveLeaderboard(aggregateLeaderboard(remote));
         renderLeaderboard();
+      }
+    }
+
+    function loadAttemptsMap() {
+      try {
+        const raw = localStorage.getItem(ATTEMPTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (e) { return {}; }
+    }
+
+    function saveAttemptsMap(map) {
+      try { localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(map)); } catch (e) {}
+    }
+
+    function getPlayerKey(name) {
+      return String(name || '').trim().toLowerCase();
+    }
+
+    function getAttemptsUsed(name) {
+      const key = getPlayerKey(name);
+      if (!key) return 0;
+      const localCount = Number(loadAttemptsMap()[key]) || 0;
+      const entry = loadLeaderboard().find(e => getPlayerKey(e.name) === key);
+      const lbCount = entry ? (Number(entry.attempts) || Number(entry.attempt) || 1) : 0;
+      return Math.max(localCount, lbCount);
+    }
+
+    function recordAttemptUsed(name) {
+      const key = getPlayerKey(name);
+      if (!key) return 1;
+      const map = loadAttemptsMap();
+      const next = Math.min(MAX_ATTEMPTS, (Number(map[key]) || 0) + 1);
+      map[key] = next;
+      saveAttemptsMap(map);
+      return next;
+    }
+
+    function updateStartAttemptsUI() {
+      if (!ui.startAttemptsInfo || !ui.btnStart) return;
+      const name = (ui.startNameInput?.value || playerName || '').trim();
+      if (!name) {
+        ui.startAttemptsInfo.textContent = `Max ${MAX_ATTEMPTS} attempts per player`;
+        ui.startAttemptsInfo.className = 'text-xs text-cyan-300 font-bold text-center mt-0.5';
+        ui.btnStart.disabled = false;
+        ui.btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+        return;
+      }
+      const used = getAttemptsUsed(name);
+      const rem = Math.max(0, MAX_ATTEMPTS - used);
+      if (rem <= 0) {
+        ui.startAttemptsInfo.textContent = `0 / ${MAX_ATTEMPTS} attempts left for "${name}" — Limit reached!`;
+        ui.startAttemptsInfo.className = 'text-xs text-rose-400 font-bold text-center mt-0.5';
+        ui.btnStart.disabled = true;
+        ui.btnStart.classList.add('opacity-50', 'cursor-not-allowed');
+      } else {
+        ui.startAttemptsInfo.textContent = `Attempts remaining for "${name}": ${rem} / ${MAX_ATTEMPTS}`;
+        ui.startAttemptsInfo.className = 'text-xs text-cyan-300 font-bold text-center mt-0.5';
+        ui.btnStart.disabled = false;
+        ui.btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
       }
     }
 
@@ -1092,13 +1165,13 @@
     }
 
     function exportLeaderboardToCSV() {
-      const list = loadLeaderboard();
+      const list = aggregateLeaderboard(loadLeaderboard());
       if (list.length === 0) return;
-      const headers = ['Rank', 'Player Name', 'Score', 'Coins', 'Distance (m)', 'Date & Time'];
+      const headers = ['Rank', 'Player Name', 'Attempts', 'Total Score', 'Total Coins', 'Total Distance (m)', 'Last Updated'];
       const rows = list.map((e, i) => {
         const dt = e.date ? new Date(e.date).toISOString().replace('T', ' ').slice(0, 16) : '';
         const safeName = `"${String(e.name || '').replace(/"/g, '""')}"`;
-        return [i + 1, safeName, Math.floor(e.score || 0), e.coins || 0, Math.floor(e.dist || 0), dt].join(',');
+        return [i + 1, safeName, `${Math.min(MAX_ATTEMPTS, Number(e.attempts) || 1)}/${MAX_ATTEMPTS}`, Math.floor(e.score || 0), Math.floor(e.coins || 0), Math.floor(e.dist || 0), dt].join(',');
       });
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1112,8 +1185,34 @@
       URL.revokeObjectURL(url);
     }
 
+    function aggregateLeaderboard(list) {
+      const map = new Map();
+      (Array.isArray(list) ? list : []).forEach(raw => {
+        const name = String(raw.name || 'Runner').trim().slice(0, 16) || 'Runner';
+        const key = getPlayerKey(name);
+        const s = Math.floor(Number(raw.score) || 0);
+        const c = Math.floor(Number(raw.coins) || 0);
+        const d = Math.floor(Number(raw.dist) || 0);
+        const att = Number(raw.attempts) || 1;
+        const dt = Number(raw.date) || Date.now();
+        if (!map.has(key)) {
+          map.set(key, { name, score: s, coins: c, dist: d, attempts: att, date: dt });
+        } else {
+          const cur = map.get(key);
+          cur.score += s;
+          cur.coins += c;
+          cur.dist += d;
+          cur.attempts = Math.min(MAX_ATTEMPTS, cur.attempts + att);
+          cur.date = Math.max(cur.date, dt);
+        }
+      });
+      const result = Array.from(map.values());
+      result.sort((a, b) => b.score - a.score);
+      return result.slice(0, MAX_LEADERBOARD);
+    }
+
     function renderLeaderboard() {
-      const list = loadLeaderboard();
+      const list = aggregateLeaderboard(loadLeaderboard());
       const targets = [ui.lbList, ui.goLbList].filter(Boolean);
       const isEmpty = list.length === 0;
       if (ui.clearScoresBtn) ui.clearScoresBtn.classList.toggle('hidden', isEmpty);
@@ -1132,6 +1231,7 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span class="font-bold w-6 text-amber-300">${medal}</span>
                 <span class="font-bold text-white truncate">${escapeHtml(entry.name)}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 shrink-0">${Math.min(MAX_ATTEMPTS, Number(entry.attempts) || 1)}/${MAX_ATTEMPTS}</span>
               </div>
               <div class="flex items-center gap-3 shrink-0">
                 <span class="text-amber-300 font-bold">${entry.coins}c</span>
@@ -1151,13 +1251,25 @@
 
     function handleSaveScore(overrideName) {
       const name = (overrideName || ui.nameInput?.value || playerName || 'Runner').trim().slice(0, 16) || 'Runner';
-      const newEntry = { name, score: Math.floor(score), coins, dist: Math.floor(distance), date: Date.now() };
-      const list = loadLeaderboard();
-      list.push(newEntry);
+      const key = getPlayerKey(name);
+      const list = aggregateLeaderboard(loadLeaderboard());
+      const existing = list.find(e => getPlayerKey(e.name) === key);
+      let sheetPayload;
+      if (existing) {
+        existing.score += Math.floor(score);
+        existing.coins += coins;
+        existing.dist += Math.floor(distance);
+        existing.attempts = Math.min(MAX_ATTEMPTS, (Number(existing.attempts) || 0) + 1);
+        existing.date = Date.now();
+        sheetPayload = { ...existing, name };
+      } else {
+        sheetPayload = { name, attempts: currentAttempt, score: Math.floor(score), coins, dist: Math.floor(distance), date: Date.now() };
+        list.push(sheetPayload);
+      }
       list.sort((a, b) => b.score - a.score);
       saveLeaderboard(list.slice(0, MAX_LEADERBOARD));
       renderLeaderboard();
-      sendScoreToSheet(newEntry);
+      sendScoreToSheet(sheetPayload);
 
       if (ui.saveBox) ui.saveBox.classList.add('hidden');
       if (ui.saveFeedback) {
@@ -1512,6 +1624,17 @@
         return;
       }
       playerName = enteredName.slice(0, 16);
+      const usedBefore = getAttemptsUsed(playerName);
+      if (usedBefore >= MAX_ATTEMPTS) {
+        if (ui.startNameError) {
+          ui.startNameError.textContent = `"${playerName}" has already used all ${MAX_ATTEMPTS} attempts!`;
+          ui.startNameError.classList.remove('hidden');
+        }
+        updateStartAttemptsUI();
+        return;
+      }
+      currentAttempt = recordAttemptUsed(playerName);
+      if (ui.hudAttempt) ui.hudAttempt.textContent = `Try ${currentAttempt}/${MAX_ATTEMPTS}`;
       if (ui.startNameError) ui.startNameError.classList.add('hidden');
       sound.init();
 
@@ -1559,6 +1682,7 @@
       if (ui.quizModal) ui.quizModal.classList.add('hidden');
       if (ui.startScreen) ui.startScreen.classList.remove('hidden');
       renderLeaderboard();
+      updateStartAttemptsUI();
       refreshLiveLeaderboard();
     }
 
@@ -1573,6 +1697,23 @@
       if (ui.saveBox) ui.saveBox.classList.add('hidden');
       if (ui.saveFeedback) ui.saveFeedback.classList.remove('hidden');
       handleSaveScore(playerName);
+      const rem = Math.max(0, MAX_ATTEMPTS - currentAttempt);
+      if (ui.goAttemptsBadge) {
+        ui.goAttemptsBadge.textContent = rem > 0
+          ? `Attempt ${currentAttempt} of ${MAX_ATTEMPTS} saved • ${rem} attempt${rem === 1 ? '' : 's'} remaining`
+          : `All ${MAX_ATTEMPTS} attempts completed for "${playerName}"!`;
+      }
+      if (ui.btnRestart) {
+        ui.btnRestart.disabled = rem <= 0;
+        ui.btnRestart.classList.toggle('opacity-50', rem <= 0);
+        ui.btnRestart.classList.toggle('cursor-not-allowed', rem <= 0);
+        ui.btnRestart.textContent = rem > 0 ? `▶ PLAY AGAIN (${rem} left)` : 'LIMIT REACHED (3/3)';
+      }
+      if (ui.btnPauseRestart) {
+        ui.btnPauseRestart.disabled = rem <= 0;
+        ui.btnPauseRestart.classList.toggle('opacity-50', rem <= 0);
+        ui.btnPauseRestart.classList.toggle('cursor-not-allowed', rem <= 0);
+      }
       if (ui.gameoverScreen) ui.gameoverScreen.classList.remove('hidden');
     }
 
@@ -1789,10 +1930,14 @@
 
     // ---------- EVENT BINDINGS ----------
     document.getElementById('btn-start')?.addEventListener('click', startGame);
+    ui.startNameInput?.addEventListener('input', updateStartAttemptsUI);
     ui.startNameInput?.addEventListener('keydown', e => { if (e.key === 'Enter') startGame(); });
     document.getElementById('btn-pause')?.addEventListener('click', togglePause);
     document.getElementById('btn-resume')?.addEventListener('click', togglePause);
-    document.getElementById('btn-pause-restart')?.addEventListener('click', startGame);
+    document.getElementById('btn-pause-restart')?.addEventListener('click', () => {
+      if (getAttemptsUsed(playerName) >= MAX_ATTEMPTS) return;
+      startGame();
+    });
     document.getElementById('btn-restart')?.addEventListener('click', startGame);
     document.getElementById('btn-menu')?.addEventListener('click', goToMenu);
     document.getElementById('btn-go-menu')?.addEventListener('click', goToMenu);
@@ -1806,16 +1951,16 @@
     });
     ui.clearScoresBtn?.addEventListener('click', () => {
       saveLeaderboard([]);
+      saveAttemptsMap({});
       renderLeaderboard();
+      updateStartAttemptsUI();
     });
 
     // Init
     window.onload = () => {
       renderLeaderboard();
+      updateStartAttemptsUI();
       refreshLiveLeaderboard();
-      setInterval(() => {
-        if (gameState === 'menu' && isSheetConfigured()) refreshLiveLeaderboard();
-      }, 15000);
       lastTime = performance.now();
       requestAnimationFrame(loop);
     };
