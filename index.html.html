@@ -1,0 +1,1824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cyber Surfer: 3D General Knowledge Edition</title>
+  <!-- Tailwind CSS for responsive HUD & sleek arcade overlays -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js for true 3D character, trains, lighting & shadows -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Expressive arcade font -->
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Fredoka', sans-serif;
+      background: #0f172a;
+    }
+
+    .font-display { font-family: 'Outfit', sans-serif; }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .btn-arcade {
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+      box-shadow: 0 6px 0 rgba(0,0,0,0.35), 0 12px 24px rgba(0,0,0,0.3);
+    }
+    .btn-arcade:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 8px 0 rgba(0,0,0,0.35), 0 16px 28px rgba(0,0,0,0.35);
+    }
+    .btn-arcade:active {
+      transform: translateY(4px) scale(0.98);
+      box-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 6px 12px rgba(0,0,0,0.3);
+    }
+
+    .power-bar-fill {
+      background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6, #06b6d4);
+      background-size: 200% 100%;
+      animation: sheen 2s linear infinite;
+    }
+    @keyframes sheen {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    @keyframes popIn {
+      0% { transform: translate(-50%, -20px) scale(0.6); opacity: 0; }
+      20% { transform: translate(-50%, 0) scale(1.08); opacity: 1; }
+      80% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -18px) scale(0.9); opacity: 0; }
+    }
+    .power-toast-anim { animation: popIn 2.2s ease-out forwards; }
+
+    .heart-lost {
+      opacity: 0.25;
+      filter: grayscale(1);
+      transform: scale(0.85);
+      transition: all 0.25s ease;
+    }
+    .heart-alive { transition: all 0.25s ease; }
+
+    input {
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: auto;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden bg-slate-950 text-white">
+
+  <!-- Fullscreen 3D WebGL Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Active HUD -->
+  <div id="hud" class="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5 hidden z-10">
+    <!-- Top Bar -->
+    <div class="flex items-start justify-between gap-2 w-full">
+      <!-- Score, Coins, Lives & Timer -->
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center gap-3 bg-slate-900/75 backdrop-blur-md border-2 border-white/20 rounded-2xl px-4 py-2 shadow-lg">
+          <div>
+            <div class="text-[10px] uppercase tracking-widest text-sky-300 font-bold leading-none">Score</div>
+            <div id="hud-score" class="font-display text-2xl sm:text-3xl font-black text-white leading-tight">0</div>
+          </div>
+          <div id="hud-multiplier-badge" class="hidden bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-display font-black text-xs px-2 py-1 rounded-lg shadow">
+            2X
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-2 bg-slate-900/75 backdrop-blur-md border-2 border-amber-400/40 rounded-2xl px-3.5 py-1.5 shadow-lg w-fit">
+            <span class="inline-flex w-5 h-5 rounded-full bg-gradient-to-br from-yellow-300 to-amber-500 border-2 border-yellow-100 shadow-inner items-center justify-center text-[10px] font-black text-amber-900">$</span>
+            <span id="hud-coins" class="font-display text-lg font-extrabold text-amber-300">0</span>
+          </div>
+          <div id="hud-lives" class="flex items-center gap-1 bg-slate-900/75 backdrop-blur-md border-2 border-rose-400/40 rounded-2xl px-3 py-1.5 shadow-lg text-lg leading-none" title="Lives">
+            <span class="heart-alive">❤️</span>
+            <span class="heart-alive">❤️</span>
+            <span class="heart-alive">❤️</span>
+          </div>
+          <div class="flex items-center gap-1.5 bg-slate-900/75 backdrop-blur-md border-2 border-cyan-400/40 rounded-2xl px-3 py-1.5 shadow-lg" title="Time Remaining">
+            <span class="text-sm">⏱️</span>
+            <span id="hud-timer" class="font-display text-sm sm:text-base font-black text-cyan-300 tracking-wide">10:00</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Quiz / Power Meter (Desktop) -->
+      <div class="flex-1 max-w-xs mx-auto hidden sm:flex flex-col items-center gap-1.5">
+        <div class="w-full bg-slate-900/80 backdrop-blur-md border-2 border-white/25 rounded-2xl p-2 shadow-xl">
+          <div class="flex justify-between items-center text-[11px] font-bold px-1 mb-1">
+            <span class="text-fuchsia-300 tracking-wider uppercase">Next Quiz</span>
+            <span id="hud-power-text" class="text-white">0 / 500</span>
+          </div>
+          <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden border border-white/15">
+            <div id="hud-power-fill" class="h-full w-0 power-bar-fill rounded-full transition-all duration-100"></div>
+          </div>
+        </div>
+
+        <div id="active-power-box" class="hidden w-full bg-slate-900/85 backdrop-blur-md border-2 border-cyan-400/70 rounded-2xl px-3 py-1.5 shadow-lg">
+          <div class="flex items-center justify-between text-xs font-extrabold mb-1">
+            <span id="active-power-label" class="text-cyan-300 flex items-center gap-1.5">⚡ POWER</span>
+            <span id="active-power-timer" class="text-white">8.0s</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="active-power-fill" class="h-full bg-cyan-400 rounded-full transition-all duration-75" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Controls: Mute & Pause -->
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button id="btn-mute" title="Toggle Sound" class="btn-arcade bg-slate-900/80 hover:bg-slate-800 border-2 border-white/25 rounded-2xl w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center text-xl cursor-pointer">
+          🔊
+        </button>
+        <button id="btn-pause" title="Pause" class="btn-arcade bg-gradient-to-b from-amber-400 to-orange-500 border-2 border-yellow-200 rounded-2xl w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center text-slate-950 font-black text-lg cursor-pointer">
+          ❚❚
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Power Meter -->
+    <div class="sm:hidden flex flex-col items-center gap-1.5 mt-2 w-full max-w-xs mx-auto">
+      <div class="w-full bg-slate-900/80 backdrop-blur-md border-2 border-white/25 rounded-2xl p-1.5 shadow-lg">
+        <div class="flex justify-between items-center text-[10px] font-bold px-1 mb-0.5">
+          <span class="text-fuchsia-300 uppercase">Next Quiz</span>
+          <span id="hud-power-text-m" class="text-white">0 / 500</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="hud-power-fill-m" class="h-full w-0 power-bar-fill rounded-full transition-all duration-100"></div>
+        </div>
+      </div>
+      <div id="active-power-box-m" class="hidden w-full bg-slate-900/85 backdrop-blur-md border-2 border-cyan-400/70 rounded-xl px-2.5 py-1 shadow-lg">
+        <div class="flex items-center justify-between text-[11px] font-extrabold mb-0.5">
+          <span id="active-power-label-m" class="text-cyan-300">⚡ POWER</span>
+          <span id="active-power-timer-m" class="text-white">8.0s</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="active-power-fill-m" class="h-full bg-cyan-400 rounded-full" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Hints & Shield -->
+    <div class="flex items-end justify-between w-full mt-auto">
+      <div id="shield-badge" class="hidden bg-emerald-500/90 border-2 border-emerald-200 rounded-2xl px-3.5 py-1.5 shadow-lg flex items-center gap-2 font-extrabold text-sm">
+        <span>🛡️</span> SHIELD READY
+      </div>
+      <div class="ml-auto bg-slate-900/60 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-1 text-[11px] text-white/75 hidden md:block">
+        ← → / A D: Lane &nbsp;•&nbsp; ↑ / W / Space: Jump &nbsp;•&nbsp; ↓ / S: Slide
+      </div>
+    </div>
+  </div>
+
+  <!-- Power Unlock Toast -->
+  <div id="power-toast" class="pointer-events-none fixed top-28 sm:top-32 left-1/2 -translate-x-1/2 z-30 hidden">
+    <div class="bg-gradient-to-r from-fuchsia-600 via-purple-600 to-cyan-500 border-2 border-white rounded-3xl px-6 py-3 shadow-2xl text-center">
+      <div class="text-[10px] uppercase tracking-widest text-yellow-200 font-black">Power Unlocked!</div>
+      <div id="power-toast-name" class="font-display text-2xl sm:text-3xl font-black text-white drop-shadow">SUPER MAGNET</div>
+    </div>
+  </div>
+
+  <!-- Red Hit Flash Overlay -->
+  <div id="hit-flash" class="pointer-events-none fixed inset-0 bg-rose-600/40 opacity-0 transition-opacity duration-150 z-20"></div>
+
+  <!-- Start Screen Overlay -->
+  <div id="start-screen" class="absolute inset-0 z-20 flex flex-col items-center justify-center p-4 bg-gradient-to-b from-sky-900/45 via-indigo-950/60 to-slate-950/80 backdrop-blur-[2px] overflow-y-auto">
+    <div class="w-full max-w-lg flex flex-col items-center gap-4 my-auto py-4">
+      <div class="text-center">
+        <div class="inline-block bg-gradient-to-r from-amber-400 to-pink-500 text-slate-950 text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full mb-2 shadow">
+          3D Edition • 100 Unique Questions
+        </div>
+        <h1 class="font-display text-5xl sm:text-6xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-b from-cyan-200 via-sky-400 to-blue-500 drop-shadow-[0_6px_0_rgba(12,74,110,0.85)]">
+          CYBER SURFER
+        </h1>
+        <p class="text-sky-200 text-sm sm:text-base mt-1 font-medium">
+          3 Lives • 10:00 Limit • Every <span class="text-amber-300 font-bold">500 pts</span> triggers a <span class="text-fuchsia-300 font-bold">Quiz</span>!
+        </p>
+      </div>
+
+      <!-- Powers Preview Pills -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full">
+        <div class="bg-slate-900/75 border border-pink-400/40 rounded-2xl p-2 text-center">
+          <div class="text-xl">🧲</div>
+          <div class="text-[11px] font-bold text-pink-200">Magnet</div>
+        </div>
+        <div class="bg-slate-900/75 border border-cyan-400/40 rounded-2xl p-2 text-center">
+          <div class="text-xl">🚀</div>
+          <div class="text-[11px] font-bold text-cyan-200">Jetpack</div>
+        </div>
+        <div class="bg-slate-900/75 border border-emerald-400/40 rounded-2xl p-2 text-center">
+          <div class="text-xl">🛡️</div>
+          <div class="text-[11px] font-bold text-emerald-200">Shield</div>
+        </div>
+        <div class="bg-slate-900/75 border border-amber-400/40 rounded-2xl p-2 text-center">
+          <div class="text-xl">⚡</div>
+          <div class="text-[11px] font-bold text-amber-200">2X Score</div>
+        </div>
+      </div>
+
+      <!-- Player Name & Play Button -->
+      <div class="w-full max-w-xs flex flex-col gap-2.5">
+        <div class="flex flex-col gap-1">
+          <label for="start-name-input" class="text-[11px] font-bold text-amber-200 uppercase tracking-wider text-center">Player Name</label>
+          <input id="start-name-input" type="text" maxlength="16" placeholder="Enter your name..."
+            class="w-full bg-slate-900/90 border-2 border-white/25 focus:border-cyan-400 rounded-2xl px-4 py-3 text-white text-center font-bold outline-none text-base shadow-inner" />
+          <div id="start-name-error" class="text-xs text-rose-400 font-bold text-center hidden">Please enter your name to play!</div>
+        </div>
+        <button id="btn-start" class="btn-arcade w-full bg-gradient-to-b from-lime-400 to-emerald-500 border-4 border-lime-100 text-slate-950 font-display text-2xl sm:text-3xl font-black py-3.5 rounded-3xl tracking-wide cursor-pointer">
+          ▶ PLAY NOW
+        </button>
+      </div>
+
+      <!-- Start Screen Leaderboard -->
+      <div class="w-full bg-slate-900/80 backdrop-blur-md border-2 border-white/15 rounded-3xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-2 gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="font-display font-black text-amber-300 text-sm uppercase tracking-wider">🏆 Leaderboard</h2>
+            <span id="sheet-sync-status" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Local</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <button id="btn-refresh-lb" class="text-[11px] text-cyan-300 hover:text-cyan-200 font-bold cursor-pointer">↻ Sync</button>
+            <button id="btn-export-excel" class="hidden text-[11px] bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold px-2.5 py-1 rounded-lg cursor-pointer transition">⬇ Export CSV</button>
+            <button id="btn-clear-scores" class="hidden text-[11px] text-rose-300 hover:text-rose-200 font-bold underline cursor-pointer">Clear</button>
+          </div>
+        </div>
+        <div id="leaderboard-list" class="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- General Knowledge Quiz Modal -->
+  <div id="quiz-modal" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="w-full max-w-md bg-slate-900 border-2 border-fuchsia-400/70 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="quiz-cat" class="text-[11px] font-black uppercase tracking-wider bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40 px-3 py-1 rounded-full">
+          General Knowledge
+        </span>
+        <div class="flex items-center gap-2">
+          <span id="quiz-timer" class="text-xs font-display font-black bg-slate-800 border border-cyan-400/50 text-cyan-300 px-2.5 py-1 rounded-full">
+            ⏱️ 00:30
+          </span>
+          <span class="text-xs font-bold text-amber-300 hidden sm:inline">+100 pts &amp; Power!</span>
+        </div>
+      </div>
+      <h3 id="quiz-question" class="font-display text-lg sm:text-xl font-bold text-white leading-snug">
+        Question goes here?
+      </h3>
+      <div id="quiz-options" class="flex flex-col gap-2.5"></div>
+      <div id="quiz-feedback" class="hidden text-center font-bold text-sm py-2 px-3 rounded-xl"></div>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="pause-screen" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="w-full max-w-xs bg-slate-900 border-2 border-white/25 rounded-3xl p-6 text-center shadow-2xl flex flex-col gap-3">
+      <h2 class="font-display text-3xl font-black text-amber-300">PAUSED</h2>
+      <button id="btn-resume" class="btn-arcade w-full bg-gradient-to-b from-lime-400 to-emerald-500 border-2 border-lime-100 text-slate-950 font-display text-xl font-black py-3 rounded-2xl cursor-pointer">
+        ▶ RESUME
+      </button>
+      <button id="btn-pause-restart" class="btn-arcade w-full bg-gradient-to-b from-sky-400 to-blue-600 border-2 border-sky-200 text-white font-display text-lg font-black py-3 rounded-2xl cursor-pointer">
+        ↻ RESTART
+      </button>
+      <button id="btn-menu" class="btn-arcade w-full bg-slate-700 border-2 border-slate-500 text-white font-display text-lg font-black py-2.5 rounded-2xl cursor-pointer">
+        ⌂ MAIN MENU
+      </button>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameover-screen" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
+    <div class="w-full max-w-md bg-slate-900 border-2 border-rose-500/60 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4 my-auto">
+      <div class="text-center">
+        <h2 class="font-display text-4xl font-black text-transparent bg-clip-text bg-gradient-to-b from-rose-300 to-rose-600">
+          GAME OVER
+        </h2>
+        <div class="grid grid-cols-3 gap-2 mt-3">
+          <div class="bg-slate-800/90 border border-white/10 rounded-2xl p-2">
+            <div class="text-[10px] uppercase text-sky-300 font-bold">Score</div>
+            <div id="go-score" class="font-display text-xl font-black text-white">0</div>
+          </div>
+          <div class="bg-slate-800/90 border border-white/10 rounded-2xl p-2">
+            <div class="text-[10px] uppercase text-amber-300 font-bold">Coins</div>
+            <div id="go-coins" class="font-display text-xl font-black text-amber-300">0</div>
+          </div>
+          <div class="bg-slate-800/90 border border-white/10 rounded-2xl p-2">
+            <div class="text-[10px] uppercase text-cyan-300 font-bold">Dist</div>
+            <div id="go-dist" class="font-display text-xl font-black text-cyan-300">0m</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="save-score-box" class="hidden flex gap-2">
+        <input id="player-name-input" type="text" maxlength="16" placeholder="Your name"
+          class="flex-1 bg-slate-800 border-2 border-white/20 focus:border-amber-400 rounded-xl px-3 py-2 text-white font-bold outline-none text-sm" />
+        <button id="btn-save-score" class="btn-arcade bg-gradient-to-b from-amber-400 to-orange-500 border-2 border-yellow-200 text-slate-950 font-display font-black px-4 py-2 rounded-xl text-sm cursor-pointer">
+          SAVE
+        </button>
+      </div>
+      <div id="save-feedback" class="hidden text-center text-xs font-bold text-emerald-400 -mt-2">
+        Score automatically saved to leaderboard!
+      </div>
+
+      <div class="bg-slate-950/60 border border-white/10 rounded-2xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <div class="font-display font-black text-amber-300 text-xs uppercase tracking-wider">🏆 Top Runners</div>
+          <button id="btn-export-excel-go" class="hidden text-[11px] bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold px-2.5 py-1 rounded-lg cursor-pointer transition">⬇ Export CSV</button>
+        </div>
+        <div id="go-leaderboard-list" class="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="flex gap-2.5">
+        <button id="btn-restart" class="btn-arcade flex-1 bg-gradient-to-b from-lime-400 to-emerald-500 border-2 border-lime-100 text-slate-950 font-display text-xl font-black py-3 rounded-2xl cursor-pointer">
+          ▶ PLAY AGAIN
+        </button>
+        <button id="btn-go-menu" class="btn-arcade bg-slate-700 border-2 border-slate-500 text-white font-display font-black px-4 py-3 rounded-2xl cursor-pointer">
+          ⌂
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       CYBER SURFER 3D - Realistic Three.js Runner + Trains + 100 Unique Qs
+       ========================================================================= */
+
+    // ---------- FIXED GOOGLE APPS SCRIPT WEB APP URL ----------
+    const GOOGLE_SHEET_URL = 'https://script.google.com/macros/s/AKfycbz212UD7qHiP9_u-RF8ImCKNwWT2gMHap_J9S2avOMC0myu11SJTG1UxwoMi9upri6m/exec';
+
+    // ---------- CONSTANTS & CONFIG ----------
+    const POWER_THRESHOLD = 500;
+    const MAX_LIVES = 3;
+    const GAME_TIME_LIMIT = 10 * 60;
+    const QUIZ_TIME_LIMIT = 30;
+    const LEADERBOARD_KEY = 'cyber_surfer_commerce_code_lb_v1';
+    const MAX_LEADERBOARD = 50;
+
+    const LANE_WIDTH = 3.2;
+    const GRAVITY = 44;
+    const JUMP_FORCE = 16.5;
+    const JETPACK_HEIGHT = 4.6;
+
+    const POWERS = [
+      { id: 'magnet', name: 'SUPER MAGNET', icon: '🧲', color: '#ec4899', duration: 9 },
+      { id: 'jetpack', name: 'JETPACK BOOST', icon: '🚀', color: '#06b6d4', duration: 7 },
+      { id: 'shield', name: 'ENERGY SHIELD', icon: '🛡️', color: '#10b981', duration: 0 },
+      { id: 'double', name: '2X SCORE BOOST', icon: '⚡', color: '#f59e0b', duration: 10 }
+    ];
+
+    const QUIZ_QUESTIONS = [
+      // --- General Knowledge & World (1–15) ---
+      { cat: 'General Knowledge', q: 'Which is the largest planet in our solar system?', opts: ['Earth', 'Jupiter', 'Saturn', 'Mars'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Which language is primarily spoken in Brazil?', opts: ['Spanish', 'Portuguese', 'French', 'English'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Which city hosted the 2024 Summer Olympics?', opts: ['Tokyo', 'Paris', 'London', 'Los Angeles'], ans: 1 },
+      { cat: 'General Knowledge', q: 'What is the currency of Japan?', opts: ['Won', 'Yuan', 'Yen', 'Ringgit'], ans: 2 },
+      { cat: 'General Knowledge', q: 'Which is the smallest continent by land area?', opts: ['Europe', 'Australia', 'Antarctica', 'South America'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Who painted the Mona Lisa?', opts: ['Vincent van Gogh', 'Pablo Picasso', 'Leonardo da Vinci', 'Michelangelo'], ans: 2 },
+      { cat: 'General Knowledge', q: 'How many days are there in a leap year?', opts: ['364', '365', '366', '367'], ans: 2 },
+      { cat: 'General Knowledge', q: 'Which instrument measures atmospheric pressure?', opts: ['Thermometer', 'Barometer', 'Hygrometer', 'Anemometer'], ans: 1 },
+      { cat: 'General Knowledge', q: 'What is the hardest naturally occurring mineral?', opts: ['Quartz', 'Diamond', 'Topaz', 'Corundum'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Which country is known as the Land of the Rising Sun?', opts: ['China', 'South Korea', 'Japan', 'Thailand'], ans: 2 },
+      { cat: 'General Knowledge', q: 'How many rings appear on the Olympic flag?', opts: ['4', '5', '6', '7'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Which organization awards the Nobel Prizes?', opts: ['United Nations', 'Swedish Academy & Norwegian Committee', 'UNESCO', 'WHO'], ans: 1 },
+      { cat: 'General Knowledge', q: 'What is the tallest mountain peak above sea level?', opts: ['K2', 'Kangchenjunga', 'Mount Everest', 'Lhotse'], ans: 2 },
+      { cat: 'General Knowledge', q: 'Which metal is liquid at room temperature?', opts: ['Gallium', 'Mercury', 'Lead', 'Sodium'], ans: 1 },
+      { cat: 'General Knowledge', q: 'Which organ in the human body pumps blood?', opts: ['Lungs', 'Liver', 'Heart', 'Kidney'], ans: 2 },
+
+      // --- Science & Space (16–30) ---
+      { cat: 'Science', q: 'Which gas do plants absorb during photosynthesis?', opts: ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Hydrogen'], ans: 2 },
+      { cat: 'Science', q: 'What is the chemical symbol for gold?', opts: ['Ag', 'Au', 'Gd', 'Go'], ans: 1 },
+      { cat: 'Science', q: 'How many bones are there in an adult human body?', opts: ['206', '201', '212', '196'], ans: 0 },
+      { cat: 'Space', q: 'Which planet is known as the Red Planet?', opts: ['Venus', 'Jupiter', 'Mars', 'Mercury'], ans: 2 },
+      { cat: 'Science', q: 'At sea level, what is the boiling point of water in Celsius?', opts: ['50°C', '75°C', '100°C', '125°C'], ans: 2 },
+      { cat: 'Science', q: 'What is the SI unit of electric current?', opts: ['Volt', 'Ohm', 'Ampere', 'Watt'], ans: 2 },
+      { cat: 'Science', q: 'Which blood group is known as the universal donor (red cells)?', opts: ['AB+', 'O−', 'A+', 'B−'], ans: 1 },
+      { cat: 'Space', q: 'Which is the closest star to Earth after the Sun?', opts: ['Sirius', 'Proxima Centauri', 'Alpha Orionis', 'Vega'], ans: 1 },
+      { cat: 'Science', q: 'What is the powerhouse of the cell?', opts: ['Nucleus', 'Ribosome', 'Mitochondria', 'Golgi apparatus'], ans: 2 },
+      { cat: 'Science', q: 'Which gas makes up about 78% of Earth’s atmosphere?', opts: ['Oxygen', 'Nitrogen', 'Argon', 'Carbon dioxide'], ans: 1 },
+      { cat: 'Science', q: 'Which vitamin is primarily synthesized by skin exposure to sunlight?', opts: ['Vitamin A', 'Vitamin B12', 'Vitamin C', 'Vitamin D'], ans: 3 },
+      { cat: 'Space', q: 'What is the name of India’s 2023 lunar south pole mission?', opts: ['Chandrayaan-1', 'Chandrayaan-2', 'Chandrayaan-3', 'Mangalyaan'], ans: 2 },
+      { cat: 'Science', q: 'What is the chemical formula of table salt?', opts: ['KCl', 'NaCl', 'CaCO3', 'H2SO4'], ans: 1 },
+      { cat: 'Science', q: 'Which force keeps planets in orbit around the Sun?', opts: ['Magnetic force', 'Friction', 'Gravitational force', 'Electrostatic force'], ans: 2 },
+      { cat: 'Science', q: 'What is the speed of light in vacuum (approx.)?', opts: ['3 × 10⁵ m/s', '3 × 10⁸ m/s', '3 × 10⁶ m/s', '3 × 10¹⁰ m/s'], ans: 1 },
+
+      // --- Computers & IT (31–50) ---
+      { cat: 'Technology', q: 'What does “www” stand for in a website address?', opts: ['World Wide Web', 'Web World Window', 'Wide Web World', 'World Web Wire'], ans: 0 },
+      { cat: 'Computers', q: 'Which component is known as the brain of the computer?', opts: ['RAM', 'Hard Disk', 'CPU', 'SMPS'], ans: 2 },
+      { cat: 'Computers', q: 'Which memory is volatile and loses data when power is off?', opts: ['ROM', 'SSD', 'RAM', 'USB Drive'], ans: 2 },
+      { cat: 'Computers', q: 'What does HTTP stand for?', opts: ['HyperText Transfer Protocol', 'HighText Transfer Process', 'Hyperlink Tool Protocol', 'Host Transfer Text Protocol'], ans: 0 },
+      { cat: 'Computers', q: 'How many bits make 1 byte?', opts: ['4', '8', '16', '32'], ans: 1 },
+      { cat: 'Computers', q: 'Which shortcut key is commonly used to copy selected text?', opts: ['Ctrl + V', 'Ctrl + X', 'Ctrl + C', 'Ctrl + Z'], ans: 2 },
+      { cat: 'Computers', q: 'Which language is primarily used to structure web pages?', opts: ['Python', 'HTML', 'SQL', 'C++'], ans: 1 },
+      { cat: 'Computers', q: 'Which language is used to query relational databases?', opts: ['CSS', 'SQL', 'PHP', 'XML'], ans: 1 },
+      { cat: 'Computers', q: 'What does PDF stand for?', opts: ['Portable Document Format', 'Printed Data File', 'Public Digital Form', 'Program Data Format'], ans: 0 },
+      { cat: 'Computers', q: 'Which of these is an open-source operating system?', opts: ['Windows 11', 'macOS', 'Linux', 'iOS'], ans: 2 },
+      { cat: 'Computers', q: 'Which Excel function adds a range of numbers?', opts: ['AVG()', 'COUNT()', 'SUM()', 'MAX()'], ans: 2 },
+      { cat: 'Computers', q: 'What does LAN stand for?', opts: ['Large Area Network', 'Local Area Network', 'Linked Access Node', 'Long Array Network'], ans: 1 },
+      { cat: 'Computers', q: 'Which symbol starts a formula in Microsoft Excel?', opts: ['#', '=', '@', '$'], ans: 1 },
+      { cat: 'Computers', q: 'What is phishing in cybersecurity?', opts: ['Hardware repair', 'Tricking users into revealing sensitive info', 'Compressing files', 'Updating drivers'], ans: 1 },
+      { cat: 'Computers', q: 'Which device connects different networks and directs data packets?', opts: ['Keyboard', 'Router', 'Scanner', 'Plotter'], ans: 1 },
+      { cat: 'Computers', q: 'What does URL stand for?', opts: ['Uniform Resource Locator', 'Universal Record Link', 'Unified Routing Line', 'User Resource List'], ans: 0 },
+      { cat: 'Computers', q: 'Which data structure follows the LIFO principle?', opts: ['Queue', 'Stack', 'Array', 'Linked List'], ans: 1 },
+      { cat: 'Computers', q: 'What does GUI stand for?', opts: ['Graphical User Interface', 'General Utility Input', 'Global User Index', 'Guided Unit Integration'], ans: 0 },
+      { cat: 'Computers', q: 'Which company developed the Android operating system?', opts: ['Apple', 'Microsoft', 'Google', 'IBM'], ans: 2 },
+      { cat: 'Computers', q: '1024 megabytes (MB) equals how many gigabytes (GB) in binary?', opts: ['0.5 GB', '1 GB', '2 GB', '10 GB'], ans: 1 },
+
+      // --- Commerce, Accounting & Finance (51–70) ---
+      { cat: 'Commerce', q: 'Which accounting equation is fundamentally always true?', opts: ['Assets = Liabilities − Capital', 'Assets = Liabilities + Capital', 'Capital = Assets + Liabilities', 'Revenue = Expenses + Assets'], ans: 1 },
+      { cat: 'Commerce', q: 'In double-entry bookkeeping, every transaction affects at least how many accounts?', opts: ['One', 'Two', 'Three', 'Four'], ans: 1 },
+      { cat: 'Commerce', q: 'Which financial statement shows a company’s financial position on a specific date?', opts: ['Income Statement', 'Balance Sheet', 'Cash Flow Statement', 'Trial Balance'], ans: 1 },
+      { cat: 'Commerce', q: 'What does GST stand for in India?', opts: ['General Sales Tax', 'Goods and Services Tax', 'Gross State Tariff', 'Government Service Tax'], ans: 1 },
+      { cat: 'Commerce', q: 'Which Indian institution is the central bank of India?', opts: ['SBI', 'RBI', 'NABARD', 'SEBI'], ans: 1 },
+      { cat: 'Commerce', q: 'What does SEBI regulate in India?', opts: ['Railways', 'Securities & Stock Market', 'Telecom', 'Insurance only'], ans: 1 },
+      { cat: 'Commerce', q: 'Which term describes a general rise in price levels over time?', opts: ['Deflation', 'Inflation', 'Depreciation', 'Amortization'], ans: 1 },
+      { cat: 'Commerce', q: 'What is the reduction in the value of a tangible fixed asset over time called?', opts: ['Appreciation', 'Depreciation', 'Capitalization', 'Provision'], ans: 1 },
+      { cat: 'Commerce', q: 'Which document serves as written proof of a business transaction?', opts: ['Ledger', 'Voucher', 'Balance Sheet', 'Trial Balance'], ans: 1 },
+      { cat: 'Commerce', q: 'What does ROI stand for in finance?', opts: ['Rate of Interest', 'Return on Investment', 'Ratio of Income', 'Reserve on Inventory'], ans: 1 },
+      { cat: 'Commerce', q: 'Which market deals with buying and selling of shares?', opts: ['Money Market', 'Capital / Stock Market', 'Bullion Market', 'Commodity Market'], ans: 1 },
+      { cat: 'Commerce', q: 'What does GDP stand for?', opts: ['Gross Domestic Product', 'General Development Plan', 'Global Debt Position', 'Gross Dividend Profit'], ans: 0 },
+      { cat: 'Commerce', q: 'Which type of account is Cash in traditional accounting rules?', opts: ['Nominal Account', 'Real Account', 'Personal Account', 'Fictitious Account'], ans: 1 },
+      { cat: 'Commerce', q: 'What is “working capital”?', opts: ['Total Assets − Fixed Assets', 'Current Assets − Current Liabilities', 'Sales − Purchases', 'Capital + Reserves'], ans: 1 },
+      { cat: 'Commerce', q: 'Which term means selling goods to another country?', opts: ['Import', 'Export', 'Entrepôt', 'Barter'], ans: 1 },
+      { cat: 'Commerce', q: 'What is the break-even point?', opts: ['Maximum profit point', 'Where Total Revenue equals Total Cost', 'Where Fixed Cost is zero', 'Where Sales are zero'], ans: 1 },
+      { cat: 'Commerce', q: 'Which card lets you spend money directly from your bank account?', opts: ['Credit Card', 'Debit Card', 'Gift Voucher', 'Loyalty Card'], ans: 1 },
+      { cat: 'Commerce', q: 'What does EMI stand for?', opts: ['Equal Money Installment', 'Equated Monthly Installment', 'Easy Monthly Interest', 'Extra Margin Income'], ans: 1 },
+      { cat: 'Commerce', q: 'Which book is known as the book of original entry?', opts: ['Ledger', 'Journal', 'Balance Sheet', 'Cash Book only'], ans: 1 },
+      { cat: 'Commerce', q: 'What is the full form of PAN in India?', opts: ['Personal Account Number', 'Permanent Account Number', 'Primary Access Number', 'Public Audit Number'], ans: 1 },
+
+      // --- Geography, History & India (71–90) ---
+      { cat: 'Geography', q: 'What is the capital of Australia?', opts: ['Sydney', 'Melbourne', 'Canberra', 'Perth'], ans: 2 },
+      { cat: 'Geography', q: 'Which is the largest ocean on Earth?', opts: ['Atlantic Ocean', 'Indian Ocean', 'Arctic Ocean', 'Pacific Ocean'], ans: 3 },
+      { cat: 'History', q: 'Who was the first person to walk on the Moon?', opts: ['Yuri Gagarin', 'Neil Armstrong', 'Buzz Aldrin', 'Michael Collins'], ans: 1 },
+      { cat: 'India', q: 'What is the national animal of India?', opts: ['Lion', 'Bengal tiger', 'Elephant', 'Leopard'], ans: 1 },
+      { cat: 'India', q: 'Who is known as the Father of the Indian Constitution?', opts: ['Mahatma Gandhi', 'Jawaharlal Nehru', 'Dr. B. R. Ambedkar', 'Sardar Patel'], ans: 2 },
+      { cat: 'India', q: 'Which city is known as the Silicon Valley of India?', opts: ['Hyderabad', 'Pune', 'Bengaluru', 'Chennai'], ans: 2 },
+      { cat: 'India', q: 'What is the capital of Telangana?', opts: ['Warangal', 'Hyderabad', 'Nizamabad', 'Khammam'], ans: 1 },
+      { cat: 'Geography', q: 'Which river is the longest in the world (traditional measure)?', opts: ['Amazon', 'Nile', 'Ganga', 'Yangtze'], ans: 1 },
+      { cat: 'Geography', q: 'Which desert is the largest hot desert in the world?', opts: ['Thar', 'Gobi', 'Sahara', 'Kalahari'], ans: 2 },
+      { cat: 'History', q: 'In which year did India gain independence?', opts: ['1945', '1947', '1950', '1952'], ans: 1 },
+      { cat: 'India', q: 'When is Republic Day celebrated in India?', opts: ['15 August', '2 October', '26 January', '14 November'], ans: 2 },
+      { cat: 'India', q: 'Who was the first Prime Minister of independent India?', opts: ['Sardar Patel', 'Jawaharlal Nehru', 'Dr. Rajendra Prasad', 'Subhas Chandra Bose'], ans: 1 },
+      { cat: 'Geography', q: 'Which strait separates India and Sri Lanka?', opts: ['Malacca Strait', 'Palk Strait', 'Hormuz Strait', 'Bering Strait'], ans: 1 },
+      { cat: 'India', q: 'Where is the famous Charminar located?', opts: ['Mumbai', 'Hyderabad', 'Jaipur', 'Agra'], ans: 1 },
+      { cat: 'History', q: 'Which ancient civilization built the pyramids at Giza?', opts: ['Mesopotamian', 'Indus Valley', 'Egyptian', 'Mayan'], ans: 2 },
+      { cat: 'India', q: 'Which Indian state is the largest by land area?', opts: ['Maharashtra', 'Madhya Pradesh', 'Rajasthan', 'Uttar Pradesh'], ans: 2 },
+      { cat: 'Geography', q: 'How many continents are there on Earth?', opts: ['5', '6', '7', '8'], ans: 2 },
+      { cat: 'India', q: 'Which is the national bird of India?', opts: ['Parrot', 'Indian Peafowl (Peacock)', 'Sparrow', 'Eagle'], ans: 1 },
+      { cat: 'History', q: 'Who founded the Tata Group?', opts: ['Ratan Tata', 'J. R. D. Tata', 'Jamsetji Tata', 'Dorabji Tata'], ans: 2 },
+      { cat: 'Geography', q: 'Which country has the most time zones (including territories)?', opts: ['USA', 'Russia', 'France', 'China'], ans: 2 },
+
+      // --- Literature, Nature & Sports (91–100) ---
+      { cat: 'Literature', q: 'Who wrote the play Romeo and Juliet?', opts: ['Charles Dickens', 'William Shakespeare', 'Jane Austen', 'Mark Twain'], ans: 1 },
+      { cat: 'Nature', q: 'What is the fastest land animal?', opts: ['Lion', 'Horse', 'Cheetah', 'Leopard'], ans: 2 },
+      { cat: 'Sports', q: 'How many players are there in a cricket team on the field?', opts: ['9', '10', '11', '12'], ans: 2 },
+      { cat: 'Sports', q: 'Which country won the 2024 ICC Men’s T20 World Cup?', opts: ['Australia', 'South Africa', 'India', 'England'], ans: 2 },
+      { cat: 'Sports', q: 'In which sport is the term “Love” used for a score of zero?', opts: ['Football', 'Tennis', 'Cricket', 'Hockey'], ans: 1 },
+      { cat: 'Nature', q: 'Which is the largest mammal on Earth?', opts: ['African Elephant', 'Blue Whale', 'Giraffe', 'Hippopotamus'], ans: 1 },
+      { cat: 'Literature', q: 'Who wrote “Gitanjali” and won the Nobel Prize in Literature?', opts: ['R. K. Narayan', 'Rabindranath Tagore', 'Munshi Premchand', 'Sarojini Naidu'], ans: 1 },
+      { cat: 'Sports', q: 'How many minutes is a standard football (soccer) match (excluding stoppage)?', opts: ['60', '80', '90', '120'], ans: 2 },
+      { cat: 'Nature', q: 'How many legs does a spider have?', opts: ['6', '8', '10', '12'], ans: 1 },
+      { cat: 'Sports', q: 'Who is known as the “God of Cricket”?', opts: ['Virat Kohli', 'MS Dhoni', 'Sachin Tendulkar', 'Kapil Dev'], ans: 2 }
+    ];
+
+    // ---------- WEB AUDIO ENGINE ----------
+    class SoundEngine {
+      constructor() { this.ctx = null; this.muted = false; }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      }
+      toggleMute() { this.muted = !this.muted; return this.muted; }
+      playTone(freq, endFreq, duration, type = 'sine', vol = 0.12) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+      coin() { this.playTone(880, 1320, 0.09, 'triangle', 0.12); }
+      jump() { this.playTone(220, 520, 0.16, 'sine', 0.13); }
+      slide() { this.playTone(300, 110, 0.14, 'sawtooth', 0.07); }
+      power() {
+        this.playTone(440, 660, 0.12, 'triangle', 0.14);
+        setTimeout(() => this.playTone(660, 990, 0.18, 'triangle', 0.14), 90);
+      }
+      hit() { this.playTone(160, 55, 0.25, 'sawtooth', 0.2); }
+      correct() {
+        this.playTone(523, 659, 0.12, 'triangle', 0.15);
+        setTimeout(() => this.playTone(659, 784, 0.14, 'triangle', 0.15), 100);
+        setTimeout(() => this.playTone(784, 1047, 0.22, 'triangle', 0.15), 200);
+      }
+      wrong() {
+        this.playTone(240, 180, 0.16, 'sawtooth', 0.14);
+        setTimeout(() => this.playTone(180, 110, 0.25, 'sawtooth', 0.14), 130);
+      }
+    }
+    const sound = new SoundEngine();
+
+    // ---------- DOM REFERENCES ----------
+    const canvas = document.getElementById('game-canvas');
+    const ui = {
+      hud: document.getElementById('hud'),
+      score: document.getElementById('hud-score'),
+      coins: document.getElementById('hud-coins'),
+      lives: document.getElementById('hud-lives'),
+      timer: document.getElementById('hud-timer'),
+      multiplierBadge: document.getElementById('hud-multiplier-badge'),
+      powerText: document.getElementById('hud-power-text'),
+      powerFill: document.getElementById('hud-power-fill'),
+      powerTextM: document.getElementById('hud-power-text-m'),
+      powerFillM: document.getElementById('hud-power-fill-m'),
+      activePowerBox: document.getElementById('active-power-box'),
+      activePowerLabel: document.getElementById('active-power-label'),
+      activePowerTimer: document.getElementById('active-power-timer'),
+      activePowerFill: document.getElementById('active-power-fill'),
+      activePowerBoxM: document.getElementById('active-power-box-m'),
+      activePowerLabelM: document.getElementById('active-power-label-m'),
+      activePowerTimerM: document.getElementById('active-power-timer-m'),
+      activePowerFillM: document.getElementById('active-power-fill-m'),
+      shieldBadge: document.getElementById('shield-badge'),
+      powerToast: document.getElementById('power-toast'),
+      powerToastName: document.getElementById('power-toast-name'),
+      hitFlash: document.getElementById('hit-flash'),
+      startScreen: document.getElementById('start-screen'),
+      startNameInput: document.getElementById('start-name-input'),
+      startNameError: document.getElementById('start-name-error'),
+      pauseScreen: document.getElementById('pause-screen'),
+      gameoverScreen: document.getElementById('gameover-screen'),
+      goScore: document.getElementById('go-score'),
+      goCoins: document.getElementById('go-coins'),
+      goDist: document.getElementById('go-dist'),
+      saveBox: document.getElementById('save-score-box'),
+      saveFeedback: document.getElementById('save-feedback'),
+      nameInput: document.getElementById('player-name-input'),
+      saveBtn: document.getElementById('btn-save-score'),
+      lbList: document.getElementById('leaderboard-list'),
+      goLbList: document.getElementById('go-leaderboard-list'),
+      sheetStatus: document.getElementById('sheet-sync-status'),
+      refreshLbBtn: document.getElementById('btn-refresh-lb'),
+      clearScoresBtn: document.getElementById('btn-clear-scores'),
+      exportBtn: document.getElementById('btn-export-excel'),
+      exportBtnGo: document.getElementById('btn-export-excel-go'),
+      quizModal: document.getElementById('quiz-modal'),
+      quizCat: document.getElementById('quiz-cat'),
+      quizTimer: document.getElementById('quiz-timer'),
+      quizQuestion: document.getElementById('quiz-question'),
+      quizOptions: document.getElementById('quiz-options'),
+      quizFeedback: document.getElementById('quiz-feedback'),
+      btnMute: document.getElementById('btn-mute')
+    };
+
+    // ---------- THREE.JS 3D SCENE SETUP ----------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1e3a5f);
+    scene.fog = new THREE.FogExp2(0xd98a6c, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
+    camera.position.set(0, 5.2, 8.8);
+    camera.lookAt(0, 1.5, -18);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    // Sunset Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffd2a6, 0x1b3a4b, 0.9);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffecd1, 1.35);
+    sunLight.position.set(18, 32, 15);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 120;
+    sunLight.shadow.camera.left = -22;
+    sunLight.shadow.camera.right = 22;
+    sunLight.shadow.camera.top = 25;
+    sunLight.shadow.camera.bottom = -25;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    rimLight.position.set(-15, 10, -25);
+    scene.add(rimLight);
+
+    // Distant Sunset Orb
+    const sunOrb = new THREE.Mesh(
+      new THREE.CircleGeometry(18, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffd28a, fog: false })
+    );
+    sunOrb.position.set(0, 18, -145);
+    scene.add(sunOrb);
+
+    // ---------- 3D ENVIRONMENT ----------
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a3832, roughness: 0.95 });
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 260), groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.set(0, -0.04, -85);
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    const trackBed = new THREE.Mesh(
+      new THREE.PlaneGeometry(LANE_WIDTH * 3.4, 260),
+      new THREE.MeshStandardMaterial({ color: 0x26323d, roughness: 0.88 })
+    );
+    trackBed.rotation.x = -Math.PI / 2;
+    trackBed.position.set(0, 0, -85);
+    trackBed.receiveShadow = true;
+    scene.add(trackBed);
+
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf5be5d, roughness: 0.4, emissive: 0x6b4700, emissiveIntensity: 0.25 });
+    [-LANE_WIDTH * 1.65, LANE_WIDTH * 1.65].forEach(x => {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 260), edgeMat);
+      curb.position.set(x, 0.02, -85);
+      scene.add(curb);
+    });
+
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xaab8c2, metalness: 0.85, roughness: 0.28 });
+    [-1, 0, 1].forEach(l => {
+      [-0.78, 0.78].forEach(off => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 260), railMat);
+        rail.position.set(l * LANE_WIDTH + off, 0.07, -85);
+        rail.receiveShadow = true;
+        scene.add(rail);
+      });
+    });
+
+    const sleeperGroup = new THREE.Group();
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.9 });
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2eef2 });
+    const sleepers = [];
+    for (let z = 12; z > -130; z -= 3.2) {
+      const row = new THREE.Group();
+      row.position.z = z;
+      [-1, 0, 1].forEach(l => {
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.06, 0.42), sleeperMat);
+        tie.position.set(l * LANE_WIDTH, 0.02, 0);
+        tie.receiveShadow = true;
+        row.add(tie);
+      });
+      if (Math.abs(Math.round(z) % 6) < 2) {
+        [-LANE_WIDTH * 0.5, LANE_WIDTH * 0.5].forEach(lx => {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.5), dashMat);
+          dash.rotation.x = -Math.PI / 2;
+          dash.position.set(lx, 0.03, 0);
+          row.add(dash);
+        });
+      }
+      sleeperGroup.add(row);
+      sleepers.push(row);
+    }
+    scene.add(sleeperGroup);
+
+    const buildings = [];
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xffd599 });
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < 16; i++) {
+        const w = 5.5 + Math.random() * 5;
+        const h = 11 + Math.random() * 20;
+        const d = 6 + Math.random() * 4;
+        const hue = 0.56 + Math.random() * 0.14;
+        const bMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color().setHSL(hue, 0.28, 0.2),
+          roughness: 0.7
+        });
+        const bGroup = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bMat);
+        body.position.y = h / 2;
+        body.receiveShadow = true;
+        bGroup.add(body);
+
+        const rows = 3 + Math.floor(Math.random() * 4);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < 2; c++) {
+            const win = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.2), winMat);
+            win.position.set(-side * (w / 2 + 0.02), 3 + r * 3.1, -1.5 + c * 3);
+            win.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+            bGroup.add(win);
+          }
+        }
+        bGroup.position.set(side * (LANE_WIDTH * 1.9 + w / 2 + 2.2), 0, 8 - i * 10);
+        scene.add(bGroup);
+        buildings.push(bGroup);
+      }
+    }
+
+    // ---------- 3D ARTICULATED CHARACTER ----------
+    function createRunner3D() {
+      const root = new THREE.Group();
+      const bodyPivot = new THREE.Group();
+      root.add(bodyPivot);
+
+      const matSkin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.55 });
+      const matJacket = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45, metalness: 0.1 });
+      const matPants = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.75 });
+      const matShoe = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+      const matSole = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+      const matCap = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4 });
+      const matHair = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const matPack = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.0, 0.48), matJacket);
+      torso.position.y = 1.48;
+      torso.castShadow = true;
+      bodyPivot.add(torso);
+
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.5), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      belt.position.y = 1.02;
+      bodyPivot.add(belt);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 2.26;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 14), matSkin);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), matHair);
+      hair.rotation.x = 0.25;
+      headGroup.add(hair);
+
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.34, 0.16, 14), matCap);
+      cap.position.y = 0.18;
+      headGroup.add(cap);
+
+      const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.32), matCap);
+      capBrim.position.set(0, 0.12, 0.32);
+      headGroup.add(capBrim);
+      bodyPivot.add(headGroup);
+
+      const backpack = new THREE.Group();
+      const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.72, 0.28), matPack);
+      packBody.castShadow = true;
+      backpack.add(packBody);
+      const packStripe = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.3), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      packStripe.position.y = 0.08;
+      backpack.add(packStripe);
+      backpack.position.set(0, 1.5, 0.32);
+      bodyPivot.add(backpack);
+
+      const jetpack = new THREE.Group();
+      jetpack.visible = false;
+      const tankMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, metalness: 0.6, roughness: 0.25 });
+      const flameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+      const flames = [];
+      [-0.22, 0.22].forEach(x => {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.75, 12), tankMat);
+        tank.position.set(x, 1.48, 0.36);
+        jetpack.add(tank);
+
+        const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 10), matPack);
+        nozzle.position.set(x, 1.05, 0.36);
+        jetpack.add(nozzle);
+
+        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.75, 10), flameMat);
+        flame.rotation.x = Math.PI;
+        flame.position.set(x, 0.65, 0.36);
+        jetpack.add(flame);
+        flames.push(flame);
+      });
+      bodyPivot.add(jetpack);
+
+      function makeArm(side) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.56, 1.88, 0);
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.68, 10), matJacket);
+        upper.position.y = -0.3;
+        upper.castShadow = true;
+        pivot.add(upper);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), matSkin);
+        hand.position.y = -0.68;
+        pivot.add(hand);
+        return pivot;
+      }
+      const leftArm = makeArm(-1);
+      const rightArm = makeArm(1);
+      bodyPivot.add(leftArm, rightArm);
+
+      function makeLeg(side) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.23, 0.98, 0);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.8, 10), matPants);
+        leg.position.y = -0.4;
+        leg.castShadow = true;
+        pivot.add(leg);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.44), matShoe);
+        shoe.position.set(0, -0.84, -0.06);
+        shoe.castShadow = true;
+        pivot.add(shoe);
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.46), matSole);
+        sole.position.set(0, -0.94, -0.06);
+        pivot.add(sole);
+        return pivot;
+      }
+      const leftLeg = makeLeg(-1);
+      const rightLeg = makeLeg(1);
+      bodyPivot.add(leftLeg, rightLeg);
+
+      const shieldMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(1.55, 22, 18),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.24, wireframe: false })
+      );
+      shieldMesh.position.y = 1.35;
+      shieldMesh.visible = false;
+      root.add(shieldMesh);
+
+      return { root, bodyPivot, leftArm, rightArm, leftLeg, rightLeg, backpack, jetpack, flames, shieldMesh };
+    }
+
+    const runner = createRunner3D();
+    scene.add(runner.root);
+
+    // ---------- 3D TRAIN, BARRIER & BEAM FACTORIES ----------
+    const trainColors = [0xdc2626, 0x2563eb, 0x16a34a, 0x9333ea];
+    const matDarkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+    const matGlass = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 });
+    const matHeadlight = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.45, metalness: 0.2 });
+
+    function createTrainMesh(len, colorHex) {
+      const g = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.35 });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.95, len), bodyMat);
+      body.position.y = 1.72;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, len + 0.1), matRoof);
+      roof.position.y = 3.22;
+      g.add(roof);
+
+      for (let z = -len * 0.28; z <= len * 0.28; z += len * 0.28) {
+        const ac = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.28, 1.8), matDarkMetal);
+        ac.position.set(0, 3.45, z);
+        g.add(ac);
+      }
+
+      const under = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.32, len - 0.4), matDarkMetal);
+      under.position.y = 0.22;
+      g.add(under);
+
+      const fz = len / 2 + 0.02;
+      const windshield = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 1.05), matGlass);
+      windshield.position.set(0, 2.25, fz);
+      g.add(windshield);
+
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.56, 0.26), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+      stripe.position.set(0, 1.15, fz);
+      g.add(stripe);
+
+      [-0.75, 0.75].forEach(x => {
+        const hl = new THREE.Mesh(new THREE.CircleGeometry(0.22, 14), matHeadlight);
+        hl.position.set(x, 0.72, fz + 0.01);
+        g.add(hl);
+      });
+
+      const winCount = 4;
+      for (let i = 0; i < winCount; i++) {
+        const wz = -len * 0.38 + i * (len * 0.25);
+        [-1.29, 1.29].forEach(sx => {
+          const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.85), matGlass);
+          sw.position.set(sx, 2.2, wz);
+          sw.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+          g.add(sw);
+        });
+      }
+
+      return g;
+    }
+
+    function createBarrierMesh() {
+      const g = new THREE.Group();
+      [-1.0, 1.0].forEach(x => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 8), matDarkMetal);
+        post.position.set(x, 0.8, 0);
+        post.castShadow = true;
+        g.add(post);
+      });
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(2.45, 0.62, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 })
+      );
+      board.position.y = 1.22;
+      board.castShadow = true;
+      g.add(board);
+
+      const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      [-0.65, 0, 0.65].forEach(x => {
+        const st = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.6), whiteMat);
+        st.position.set(x, 1.22, 0.09);
+        g.add(st);
+      });
+      return g;
+    }
+
+    function createBeamMesh() {
+      const g = new THREE.Group();
+      [-1.25, 1.25].forEach(x => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.65, 0.22), matDarkMetal);
+        leg.position.set(x, 1.32, 0);
+        leg.castShadow = true;
+        g.add(leg);
+      });
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(2.85, 0.72, 0.26),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
+      );
+      bar.position.y = 2.02;
+      bar.castShadow = true;
+      g.add(bar);
+
+      const darkMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      [-0.85, -0.25, 0.35, 0.95].forEach(x => {
+        const st = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.7), darkMat);
+        st.position.set(x, 2.02, 0.14);
+        g.add(st);
+      });
+      return g;
+    }
+
+    const coinGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.12, 16);
+    coinGeo.rotateX(Math.PI / 2);
+    const coinMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      metalness: 0.85,
+      roughness: 0.2,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.3
+    });
+
+    // ---------- GAME STATE ----------
+    let gameState = 'menu';
+    let playerName = '';
+    let score = 0;
+    let coins = 0;
+    let distance = 0;
+    let lives = MAX_LIVES;
+    let timeLeft = GAME_TIME_LIMIT;
+    let quizTimeLeft = QUIZ_TIME_LIMIT;
+    let quizTimerInterval = null;
+    let nextQuizScore = POWER_THRESHOLD;
+    let lastPowerIndex = -1;
+    let speed = 28;
+    let shakeTimer = 0;
+    let invincibilityTimer = 0;
+    let usedQuestionIndices = new Set();
+
+    let lane = 0;
+    let laneX = 0;
+    let runnerY = 0;
+    let vy = 0;
+    let isJumping = false;
+    let isSliding = false;
+    let slideTimer = 0;
+    let runCycle = 0;
+
+    let activePower = null;
+    let hasShield = false;
+
+    let obstacles = [];
+    let coinItems = [];
+    let particles = [];
+    let spawnTimer = 0;
+    let coinSpawnTimer = 0;
+    let lastTime = 0;
+
+    // ---------- RESIZE ----------
+    function resize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    window.addEventListener('resize', resize);
+
+    // ---------- GOOGLE SHEETS + LOCAL LEADERBOARD ----------
+    function isSheetConfigured() {
+      return Boolean(GOOGLE_SHEET_URL && !GOOGLE_SHEET_URL.includes('YOUR_DEPLOYED_ID'));
+    }
+
+    function setSyncStatus(label, colorClass) {
+      if (!ui.sheetStatus) return;
+      ui.sheetStatus.textContent = label;
+      ui.sheetStatus.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${colorClass}`;
+    }
+
+    async function sendScoreToSheet(entry) {
+      if (!isSheetConfigured()) return;
+      try {
+        await fetch(GOOGLE_SHEET_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(entry)
+        });
+        setSyncStatus('Sheet Synced', 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30');
+      } catch (err) {
+        console.warn('Could not sync score to Google Sheets:', err);
+        setSyncStatus('Offline', 'bg-amber-500/20 text-amber-300 border border-amber-400/30');
+      }
+    }
+
+    async function fetchLeaderboardFromSheet() {
+      if (!isSheetConfigured()) {
+        setSyncStatus('Local', 'bg-slate-800 text-slate-300');
+        return null;
+      }
+      setSyncStatus('Syncing…', 'bg-sky-500/20 text-sky-300');
+      try {
+        const res = await fetch(GOOGLE_SHEET_URL);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        setSyncStatus('Live Sheet', 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30');
+        return Array.isArray(data) ? data : null;
+      } catch (err) {
+        console.warn('Could not load leaderboard from Google Sheets:', err);
+        setSyncStatus('Offline', 'bg-amber-500/20 text-amber-300 border border-amber-400/30');
+        return null;
+      }
+    }
+
+    async function refreshLiveLeaderboard() {
+      const remote = await fetchLeaderboardFromSheet();
+      if (remote) {
+        remote.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+        saveLeaderboard(remote.slice(0, MAX_LEADERBOARD));
+        renderLeaderboard();
+      }
+    }
+
+    function loadLeaderboard() {
+      try {
+        const raw = localStorage.getItem(LEADERBOARD_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) { return []; }
+    }
+
+    function saveLeaderboard(list) {
+      try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(list)); } catch (e) {}
+    }
+
+    function exportLeaderboardToCSV() {
+      const list = loadLeaderboard();
+      if (list.length === 0) return;
+      const headers = ['Rank', 'Player Name', 'Score', 'Coins', 'Distance (m)', 'Date & Time'];
+      const rows = list.map((e, i) => {
+        const dt = e.date ? new Date(e.date).toISOString().replace('T', ' ').slice(0, 16) : '';
+        const safeName = `"${String(e.name || '').replace(/"/g, '""')}"`;
+        return [i + 1, safeName, Math.floor(e.score || 0), e.coins || 0, Math.floor(e.dist || 0), dt].join(',');
+      });
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Cyber_Surfer_Leaderboard.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function renderLeaderboard() {
+      const list = loadLeaderboard();
+      const targets = [ui.lbList, ui.goLbList].filter(Boolean);
+      const isEmpty = list.length === 0;
+      if (ui.clearScoresBtn) ui.clearScoresBtn.classList.toggle('hidden', isEmpty);
+      if (ui.exportBtn) ui.exportBtn.classList.toggle('hidden', isEmpty);
+      if (ui.exportBtnGo) ui.exportBtnGo.classList.toggle('hidden', isEmpty);
+
+      targets.forEach(el => {
+        if (isEmpty) {
+          el.innerHTML = '<div class="text-center text-slate-400 text-xs py-3 italic">No scores yet. Be the first to run!</div>';
+          return;
+        }
+        el.innerHTML = list.map((entry, idx) => {
+          const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+          return `
+            <div class="flex items-center justify-between bg-slate-800/80 border border-white/10 rounded-xl px-3 py-1.5 text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-bold w-6 text-amber-300">${medal}</span>
+                <span class="font-bold text-white truncate">${escapeHtml(entry.name)}</span>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <span class="text-amber-300 font-bold">${entry.coins}c</span>
+                <span class="font-display font-black text-sky-300">${Math.floor(entry.score)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function handleSaveScore(overrideName) {
+      const name = (overrideName || ui.nameInput?.value || playerName || 'Runner').trim().slice(0, 16) || 'Runner';
+      const newEntry = { name, score: Math.floor(score), coins, dist: Math.floor(distance), date: Date.now() };
+      const list = loadLeaderboard();
+      list.push(newEntry);
+      list.sort((a, b) => b.score - a.score);
+      saveLeaderboard(list.slice(0, MAX_LEADERBOARD));
+      renderLeaderboard();
+      sendScoreToSheet(newEntry);
+
+      if (ui.saveBox) ui.saveBox.classList.add('hidden');
+      if (ui.saveFeedback) {
+        ui.saveFeedback.textContent = isSheetConfigured()
+          ? 'Score saved & synced to Google Sheets!'
+          : 'Score automatically saved to leaderboard!';
+        ui.saveFeedback.classList.remove('hidden');
+      }
+    }
+
+    // ---------- UI HELPERS ----------
+    function updateLivesUI() {
+      if (!ui.lives) return;
+      ui.lives.querySelectorAll('span').forEach((h, i) => {
+        h.className = i < lives ? 'heart-alive' : 'heart-lost';
+      });
+    }
+
+    function updateTimerUI() {
+      if (!ui.timer) return;
+      const mins = Math.floor(Math.max(0, timeLeft) / 60);
+      const secs = Math.floor(Math.max(0, timeLeft) % 60);
+      ui.timer.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      ui.timer.classList.toggle('text-rose-400', timeLeft <= 60);
+      ui.timer.classList.toggle('text-cyan-300', timeLeft > 60);
+    }
+
+    function updatePowerUI() {
+      const progressBase = nextQuizScore - POWER_THRESHOLD;
+      const current = Math.max(0, Math.min(POWER_THRESHOLD, score - progressBase));
+      const pct = (current / POWER_THRESHOLD) * 100;
+      const text = `${Math.floor(current)} / ${POWER_THRESHOLD}`;
+      if (ui.powerText) ui.powerText.textContent = text;
+      if (ui.powerFill) ui.powerFill.style.width = `${pct}%`;
+      if (ui.powerTextM) ui.powerTextM.textContent = text;
+      if (ui.powerFillM) ui.powerFillM.style.width = `${pct}%`;
+
+      if (activePower) {
+        const pPct = (activePower.timeLeft / activePower.duration) * 100;
+        const label = `${activePower.icon} ${activePower.name}`;
+        const tText = `${activePower.timeLeft.toFixed(1)}s`;
+        [
+          [ui.activePowerBox, ui.activePowerLabel, ui.activePowerTimer, ui.activePowerFill],
+          [ui.activePowerBoxM, ui.activePowerLabelM, ui.activePowerTimerM, ui.activePowerFillM]
+        ].forEach(([box, lbl, tmr, fill]) => {
+          if (!box) return;
+          box.classList.remove('hidden');
+          lbl.textContent = label;
+          tmr.textContent = tText;
+          fill.style.width = `${pPct}%`;
+          fill.style.backgroundColor = activePower.color;
+        });
+      } else {
+        if (ui.activePowerBox) ui.activePowerBox.classList.add('hidden');
+        if (ui.activePowerBoxM) ui.activePowerBoxM.classList.add('hidden');
+      }
+
+      if (ui.shieldBadge) ui.shieldBadge.classList.toggle('hidden', !hasShield);
+      if (ui.multiplierBadge) ui.multiplierBadge.classList.toggle('hidden', !(activePower && activePower.id === 'double'));
+    }
+
+    function showToast(text) {
+      if (!ui.powerToast || !ui.powerToastName) return;
+      ui.powerToastName.textContent = text;
+      ui.powerToast.classList.remove('hidden', 'power-toast-anim');
+      void ui.powerToast.offsetWidth;
+      ui.powerToast.classList.add('power-toast-anim');
+      setTimeout(() => ui.powerToast.classList.add('hidden'), 2200);
+    }
+
+    function grantRandomPower() {
+      let idx;
+      do { idx = Math.floor(Math.random() * POWERS.length); }
+      while (idx === lastPowerIndex && POWERS.length > 1);
+      lastPowerIndex = idx;
+      const p = POWERS[idx];
+      const wasJetpack = activePower && activePower.id === 'jetpack';
+
+      if (p.id === 'shield') {
+        hasShield = true;
+        if (wasJetpack) {
+          activePower = null;
+          if (runnerY > 0) { isJumping = true; vy = 0; }
+        }
+      } else {
+        activePower = { ...p, timeLeft: p.duration };
+        if (wasJetpack && p.id !== 'jetpack' && runnerY > 0) { isJumping = true; vy = 0; }
+      }
+      sound.power();
+      showToast(`${p.icon} ${p.name}`);
+      updatePowerUI();
+    }
+
+    // ---------- QUIZ SYSTEM ----------
+    function stopQuizTimer() {
+      if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
+    }
+
+    function updateQuizTimerUI() {
+      if (!ui.quizTimer) return;
+      const mins = Math.floor(Math.max(0, quizTimeLeft) / 60);
+      const secs = Math.floor(Math.max(0, quizTimeLeft) % 60);
+      ui.quizTimer.textContent = `⏱️ ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      ui.quizTimer.classList.toggle('text-rose-400', quizTimeLeft <= 10);
+      ui.quizTimer.classList.toggle('text-cyan-300', quizTimeLeft > 10);
+    }
+
+    function openQuiz() {
+      if (usedQuestionIndices.size >= QUIZ_QUESTIONS.length) {
+        gameState = 'playing';
+        nextQuizScore += POWER_THRESHOLD;
+        return;
+      }
+
+      gameState = 'quiz';
+      stopQuizTimer();
+      quizTimeLeft = QUIZ_TIME_LIMIT;
+      updateQuizTimerUI();
+
+      let idx;
+      do { idx = Math.floor(Math.random() * QUIZ_QUESTIONS.length); }
+      while (usedQuestionIndices.has(idx));
+      usedQuestionIndices.add(idx);
+
+      const item = QUIZ_QUESTIONS[idx];
+      ui.quizCat.textContent = item.cat;
+      ui.quizQuestion.textContent = item.q;
+      ui.quizFeedback.classList.add('hidden');
+      ui.quizOptions.innerHTML = '';
+
+      item.opts.forEach((opt, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-arcade w-full text-left bg-slate-800 hover:bg-slate-700 border-2 border-white/15 rounded-2xl px-4 py-3 text-sm sm:text-base font-bold text-white cursor-pointer';
+        btn.textContent = `${String.fromCharCode(65 + i)}. ${opt}`;
+        btn.addEventListener('click', () => handleQuizAnswer(i, item.ans, btn));
+        ui.quizOptions.appendChild(btn);
+      });
+
+      ui.quizModal.classList.remove('hidden');
+
+      quizTimerInterval = setInterval(() => {
+        quizTimeLeft -= 1;
+        updateQuizTimerUI();
+        if (quizTimeLeft <= 0) {
+          stopQuizTimer();
+          handleQuizTimeout(item.ans);
+        }
+      }, 1000);
+    }
+
+    function handleQuizTimeout(correctIdx) {
+      const buttons = ui.quizOptions.querySelectorAll('button');
+      buttons.forEach(b => { b.disabled = true; b.classList.add('opacity-70'); });
+      if (buttons[correctIdx]) {
+        buttons[correctIdx].classList.remove('bg-slate-800', 'opacity-70');
+        buttons[correctIdx].classList.add('bg-emerald-600', 'border-emerald-300');
+      }
+      nextQuizScore += POWER_THRESHOLD;
+      if (activePower && activePower.id === 'jetpack' && runnerY > 0) {
+        isJumping = true;
+        vy = 0;
+      }
+      activePower = null;
+      sound.wrong();
+      lives = Math.max(0, lives - 1);
+      updateLivesUI();
+      ui.quizFeedback.textContent = lives > 0 ? "Time's up! -1 Life" : "Time's up! Out of lives!";
+      ui.quizFeedback.className = 'text-center font-bold text-sm py-2 px-3 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-400/40';
+
+      setTimeout(() => {
+        ui.quizModal.classList.add('hidden');
+        if (lives <= 0) triggerGameOver();
+        else { gameState = 'playing'; invincibilityTimer = 1.5; lastTime = performance.now(); }
+      }, 1300);
+    }
+
+    function handleQuizAnswer(selectedIdx, correctIdx, clickedBtn) {
+      stopQuizTimer();
+      const buttons = ui.quizOptions.querySelectorAll('button');
+      buttons.forEach(b => { b.disabled = true; b.classList.add('opacity-70'); });
+
+      if (selectedIdx === correctIdx) {
+        clickedBtn.classList.remove('bg-slate-800', 'opacity-70');
+        clickedBtn.classList.add('bg-emerald-600', 'border-emerald-300');
+        sound.correct();
+        score += 100;
+        nextQuizScore = score + POWER_THRESHOLD;
+        ui.quizFeedback.textContent = 'Correct! +100 Bonus Points & Random Power!';
+        ui.quizFeedback.className = 'text-center font-bold text-sm py-2 px-3 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+        setTimeout(() => {
+          ui.quizModal.classList.add('hidden');
+          grantRandomPower();
+          gameState = 'playing';
+          invincibilityTimer = 1.5;
+          lastTime = performance.now();
+        }, 1000);
+      } else {
+        clickedBtn.classList.remove('bg-slate-800', 'opacity-70');
+        clickedBtn.classList.add('bg-rose-600', 'border-rose-300');
+        if (buttons[correctIdx]) {
+          buttons[correctIdx].classList.remove('bg-slate-800', 'opacity-70');
+          buttons[correctIdx].classList.add('bg-emerald-600', 'border-emerald-300');
+        }
+        nextQuizScore += POWER_THRESHOLD;
+        if (activePower && activePower.id === 'jetpack' && runnerY > 0) {
+          isJumping = true;
+          vy = 0;
+        }
+        activePower = null;
+        sound.wrong();
+        lives = Math.max(0, lives - 1);
+        updateLivesUI();
+        ui.quizFeedback.textContent = lives > 0 ? 'Wrong answer! -1 Life' : 'Wrong answer! Out of lives!';
+        ui.quizFeedback.className = 'text-center font-bold text-sm py-2 px-3 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-400/40';
+        setTimeout(() => {
+          ui.quizModal.classList.add('hidden');
+          if (lives <= 0) triggerGameOver();
+          else { gameState = 'playing'; invincibilityTimer = 1.5; lastTime = performance.now(); }
+        }, 1300);
+      }
+    }
+
+    // ---------- CONTROLS ----------
+    function moveLane(dir) {
+      if (gameState !== 'playing') return;
+      lane = Math.max(-1, Math.min(1, lane + dir));
+    }
+
+    function jump() {
+      if (gameState !== 'playing') return;
+      if (activePower && activePower.id === 'jetpack') return;
+      if (!isJumping && runnerY <= 0.05) {
+        isJumping = true; isSliding = false; slideTimer = 0; vy = JUMP_FORCE;
+        sound.jump();
+      }
+    }
+
+    function slide() {
+      if (gameState !== 'playing') return;
+      if (activePower && activePower.id === 'jetpack') return;
+      if (isJumping) vy = -22;
+      else { isSliding = true; slideTimer = 0.65; sound.slide(); }
+    }
+
+    window.addEventListener('keydown', e => {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (['ArrowLeft', 'KeyA'].includes(e.code)) moveLane(-1);
+      else if (['ArrowRight', 'KeyD'].includes(e.code)) moveLane(1);
+      else if (['ArrowUp', 'KeyW', 'Space'].includes(e.code)) { e.preventDefault(); jump(); }
+      else if (['ArrowDown', 'KeyS'].includes(e.code)) slide();
+      else if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+    });
+
+    let touchStartX = 0, touchStartY = 0;
+    canvas.addEventListener('touchstart', e => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    canvas.addEventListener('touchend', e => {
+      if (gameState !== 'playing') return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+      if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
+      else if (dy < 0) jump();
+      else slide();
+    }, { passive: true });
+
+    // ---------- SPAWNING ----------
+    function clearWorldEntities() {
+      obstacles.forEach(o => scene.remove(o.mesh));
+      coinItems.forEach(c => scene.remove(c.mesh));
+      particles.forEach(p => scene.remove(p.mesh));
+      obstacles = [];
+      coinItems = [];
+      particles = [];
+    }
+
+    function spawnObstacle() {
+      const lanePick = Math.floor(Math.random() * 3) - 1;
+      const r = Math.random();
+      let type = 'barrier';
+      let len = 1.4;
+      let mesh;
+
+      if (r < 0.34) {
+        type = 'barrier';
+        len = 1.2;
+        mesh = createBarrierMesh();
+      } else if (r < 0.62) {
+        type = 'beam';
+        len = 1.2;
+        mesh = createBeamMesh();
+      } else {
+        type = 'train';
+        len = 11.5;
+        const color = trainColors[Math.floor(Math.random() * trainColors.length)];
+        mesh = createTrainMesh(len, color);
+      }
+
+      mesh.position.set(lanePick * LANE_WIDTH, 0, -105);
+      scene.add(mesh);
+      obstacles.push({ lane: lanePick, type, z: -105, len, mesh });
+    }
+
+    function spawnCoins() {
+      const lanePick = Math.floor(Math.random() * 3) - 1;
+      const count = 4 + Math.floor(Math.random() * 4);
+      const isHigh = activePower && activePower.id === 'jetpack';
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(coinGeo, coinMat);
+        const z = -92 - i * 3.4;
+        const y = isHigh ? JETPACK_HEIGHT : 1.05;
+        mesh.position.set(lanePick * LANE_WIDTH, y, z);
+        scene.add(mesh);
+        coinItems.push({ x: lanePick * LANE_WIDTH, y, z, collected: false, mesh });
+      }
+    }
+
+    const particleGeo = new THREE.SphereGeometry(0.12, 6, 6);
+    const particleMats = {};
+    function getParticleMat(colorHex) {
+      if (!particleMats[colorHex]) {
+        particleMats[colorHex] = new THREE.MeshBasicMaterial({ color: colorHex });
+      }
+      return particleMats[colorHex];
+    }
+
+    function burstParticles(x, y, z, colorHex, count = 10) {
+      const mat = getParticleMat(colorHex);
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(particleGeo, mat);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        particles.push({
+          mesh,
+          vx: (Math.random() - 0.5) * 9,
+          vy: 2 + Math.random() * 7,
+          vz: (Math.random() - 0.5) * 5,
+          life: 0.45 + Math.random() * 0.25
+        });
+      }
+    }
+
+    // ---------- GAME FLOW ----------
+    function startGame() {
+      stopQuizTimer();
+      const enteredName = (ui.startNameInput?.value || playerName).trim();
+      if (!enteredName) {
+        if (ui.startNameError) ui.startNameError.classList.remove('hidden');
+        if (ui.startNameInput) ui.startNameInput.focus();
+        return;
+      }
+      playerName = enteredName.slice(0, 16);
+      if (ui.startNameError) ui.startNameError.classList.add('hidden');
+      sound.init();
+
+      clearWorldEntities();
+      score = 0; coins = 0; distance = 0;
+      lives = MAX_LIVES; timeLeft = GAME_TIME_LIMIT;
+      nextQuizScore = POWER_THRESHOLD;
+      speed = 28; lane = 0; laneX = 0; runnerY = 0; vy = 0;
+      isJumping = false; isSliding = false; slideTimer = 0;
+      activePower = null; hasShield = false;
+      invincibilityTimer = 0; shakeTimer = 0;
+      usedQuestionIndices.clear();
+      spawnTimer = 1.0; coinSpawnTimer = 0.6;
+
+      runner.root.visible = true;
+      updateLivesUI(); updateTimerUI(); updatePowerUI();
+
+      if (ui.startScreen) ui.startScreen.classList.add('hidden');
+      if (ui.pauseScreen) ui.pauseScreen.classList.add('hidden');
+      if (ui.gameoverScreen) ui.gameoverScreen.classList.add('hidden');
+      if (ui.quizModal) ui.quizModal.classList.add('hidden');
+      if (ui.hud) ui.hud.classList.remove('hidden');
+
+      gameState = 'playing';
+      lastTime = performance.now();
+    }
+
+    function togglePause() {
+      if (gameState === 'playing') {
+        gameState = 'paused';
+        if (ui.pauseScreen) ui.pauseScreen.classList.remove('hidden');
+      } else if (gameState === 'paused') {
+        gameState = 'playing';
+        if (ui.pauseScreen) ui.pauseScreen.classList.add('hidden');
+        lastTime = performance.now();
+      }
+    }
+
+    function goToMenu() {
+      stopQuizTimer();
+      gameState = 'menu';
+      if (ui.hud) ui.hud.classList.add('hidden');
+      if (ui.pauseScreen) ui.pauseScreen.classList.add('hidden');
+      if (ui.gameoverScreen) ui.gameoverScreen.classList.add('hidden');
+      if (ui.quizModal) ui.quizModal.classList.add('hidden');
+      if (ui.startScreen) ui.startScreen.classList.remove('hidden');
+      renderLeaderboard();
+      refreshLiveLeaderboard();
+    }
+
+    function triggerGameOver() {
+      stopQuizTimer();
+      gameState = 'gameover';
+      if (ui.hud) ui.hud.classList.add('hidden');
+      if (ui.goScore) ui.goScore.textContent = Math.floor(score);
+      if (ui.goCoins) ui.goCoins.textContent = coins;
+      if (ui.goDist) ui.goDist.textContent = `${Math.floor(distance)}m`;
+      if (ui.nameInput) ui.nameInput.value = playerName;
+      if (ui.saveBox) ui.saveBox.classList.add('hidden');
+      if (ui.saveFeedback) ui.saveFeedback.classList.remove('hidden');
+      handleSaveScore(playerName);
+      if (ui.gameoverScreen) ui.gameoverScreen.classList.remove('hidden');
+    }
+
+    function handleObstacleHit() {
+      if (invincibilityTimer > 0) return;
+      if (hasShield) {
+        hasShield = false; invincibilityTimer = 1.4; shakeTimer = 0.25;
+        sound.power();
+        burstParticles(laneX, runnerY + 1.2, 0, 0x10b981, 14);
+        updatePowerUI();
+        return;
+      }
+      lives = Math.max(0, lives - 1);
+      updateLivesUI();
+      sound.hit();
+      shakeTimer = 0.35; invincibilityTimer = 1.8;
+      if (ui.hitFlash) {
+        ui.hitFlash.style.opacity = '1';
+        setTimeout(() => { ui.hitFlash.style.opacity = '0'; }, 160);
+      }
+      burstParticles(laneX, runnerY + 1.2, 0, 0xf43f5e, 14);
+      if (lives <= 0) triggerGameOver();
+    }
+
+    // ---------- UPDATE LOOP ----------
+    function animateRunner(dt) {
+      const jetpackActive = activePower && activePower.id === 'jetpack';
+      runner.root.position.set(laneX, runnerY, 0);
+
+      const targetTilt = (laneX - lane * LANE_WIDTH) * 0.14;
+      runner.bodyPivot.rotation.z = targetTilt;
+
+      const targetScaleY = isSliding ? 0.56 : 1;
+      runner.bodyPivot.scale.y += (targetScaleY - runner.bodyPivot.scale.y) * Math.min(1, dt * 16);
+
+      if (jetpackActive) {
+        runner.leftLeg.rotation.x = 0.35;
+        runner.rightLeg.rotation.x = -0.15;
+        runner.leftArm.rotation.x = -0.3;
+        runner.rightArm.rotation.x = -0.3;
+        runner.flames.forEach(f => { f.scale.y = 0.8 + Math.random() * 0.8; });
+      } else if (isJumping) {
+        runner.leftLeg.rotation.x = -0.6;
+        runner.rightLeg.rotation.x = 0.5;
+        runner.leftArm.rotation.x = -0.7;
+        runner.rightArm.rotation.x = 0.4;
+      } else {
+        const s = Math.sin(runCycle);
+        runner.leftLeg.rotation.x = s * 0.85;
+        runner.rightLeg.rotation.x = -s * 0.85;
+        runner.leftArm.rotation.x = -s * 0.7;
+        runner.rightArm.rotation.x = s * 0.7;
+        runner.bodyPivot.position.y = Math.abs(Math.cos(runCycle)) * 0.12;
+      }
+
+      runner.backpack.visible = !jetpackActive;
+      runner.jetpack.visible = jetpackActive;
+      runner.shieldMesh.visible = hasShield;
+      runner.root.visible = !(invincibilityTimer > 0 && Math.floor(invincibilityTimer * 12) % 2 === 0);
+    }
+
+    function update(dt) {
+      if (gameState !== 'playing') {
+        if (gameState === 'menu') {
+          runCycle += dt * 4;
+          animateRunner(dt);
+          sleepers.forEach(s => { s.position.z += 12 * dt; if (s.position.z > 14) s.position.z -= 142; });
+          buildings.forEach(b => { b.position.z += 10 * dt; if (b.position.z > 18) b.position.z -= 160; });
+        }
+        return;
+      }
+
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0; updateTimerUI(); triggerGameOver(); return;
+      }
+      updateTimerUI();
+
+      speed = Math.min(54, 28 + distance * 0.015);
+      const mult = activePower && activePower.id === 'double' ? 2 : 1;
+      distance += speed * dt * 0.65;
+      score += speed * dt * 0.55 * mult;
+
+      if (score >= nextQuizScore) { openQuiz(); return; }
+
+      if (activePower) {
+        const wasJetpack = activePower.id === 'jetpack';
+        activePower.timeLeft -= dt;
+        if (activePower.timeLeft <= 0) {
+          activePower = null;
+          if (wasJetpack && runnerY > 0) {
+            isJumping = true; vy = 0;
+            invincibilityTimer = Math.max(invincibilityTimer, 0.8);
+          }
+        }
+      }
+
+      const jetpackActive = activePower && activePower.id === 'jetpack';
+      const targetX = lane * LANE_WIDTH;
+      laneX += (targetX - laneX) * Math.min(1, dt * 15);
+
+      if (jetpackActive) {
+        runnerY += (JETPACK_HEIGHT - runnerY) * Math.min(1, dt * 6.5);
+        isJumping = false; isSliding = false; vy = 0;
+      } else if (isJumping || runnerY > 0) {
+        vy -= GRAVITY * dt;
+        runnerY += vy * dt;
+        if (runnerY <= 0) { runnerY = 0; vy = 0; isJumping = false; }
+      } else { runnerY = 0; }
+
+      if (isSliding) {
+        slideTimer -= dt;
+        if (slideTimer <= 0) isSliding = false;
+      }
+
+      if (invincibilityTimer > 0) invincibilityTimer = Math.max(0, invincibilityTimer - dt);
+      if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
+      runCycle += dt * (speed * 0.42);
+
+      const shakeX = shakeTimer > 0 ? (Math.random() - 0.5) * shakeTimer * 1.4 : 0;
+      const shakeY = shakeTimer > 0 ? (Math.random() - 0.5) * shakeTimer * 1.4 : 0;
+      camera.position.x = laneX * 0.25 + shakeX;
+      camera.position.y = 5.2 + runnerY * 0.35 + shakeY;
+
+      animateRunner(dt);
+
+      sleepers.forEach(s => { s.position.z += speed * dt; if (s.position.z > 14) s.position.z -= 142; });
+      buildings.forEach(b => { b.position.z += speed * dt * 0.72; if (b.position.z > 18) b.position.z -= 160; });
+
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnObstacle();
+        spawnTimer = Math.max(0.68, 1.45 - (speed - 28) * 0.02);
+      }
+      coinSpawnTimer -= dt;
+      if (coinSpawnTimer <= 0) {
+        spawnCoins();
+        coinSpawnTimer = 1.6 + Math.random() * 1.1;
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.z += speed * dt;
+        o.mesh.position.z = o.z;
+        if (o.z - o.len * 0.5 > 14) {
+          scene.remove(o.mesh);
+          obstacles.splice(i, 1);
+          continue;
+        }
+        if (!jetpackActive) {
+          const hitX = Math.abs(o.lane * LANE_WIDTH - laneX) < 1.35;
+          const hitZ = Math.abs(o.z) < o.len * 0.5 + 0.5;
+          if (hitX && hitZ) {
+            let collides = true;
+            if (o.type === 'barrier' && runnerY > 1.1) collides = false;
+            if (o.type === 'beam' && isSliding) collides = false;
+            if (o.type === 'train' && runnerY > 2.95) collides = false;
+            if (collides) handleObstacleHit();
+          }
+        }
+      }
+
+      const magnetOn = activePower && activePower.id === 'magnet';
+      for (let i = coinItems.length - 1; i >= 0; i--) {
+        const c = coinItems[i];
+        c.z += speed * dt;
+        if (magnetOn && c.z > -22 && c.z < 4) {
+          c.x += (laneX - c.x) * Math.min(1, dt * 11);
+          c.y += (runnerY + 1.1 - c.y) * Math.min(1, dt * 11);
+        }
+        c.mesh.position.set(c.x, c.y, c.z);
+        c.mesh.rotation.y += dt * 4.5;
+
+        if (c.z > 12 || c.collected) {
+          scene.remove(c.mesh);
+          coinItems.splice(i, 1);
+          continue;
+        }
+        if (Math.abs(c.x - laneX) < 1.45 && Math.abs(c.y - (runnerY + 1.1)) < 2.2 && Math.abs(c.z) < 1.4) {
+          c.collected = true;
+          coins += 1;
+          score += 10 * mult;
+          sound.coin();
+          burstParticles(c.x, c.y, c.z, 0xfde047, 5);
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.vy -= 18 * dt;
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+        }
+      }
+
+      if (ui.score) ui.score.textContent = Math.floor(score);
+      if (ui.coins) ui.coins.textContent = coins;
+      updatePowerUI();
+    }
+
+    // ---------- MAIN LOOP ----------
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+      update(dt);
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+
+    // ---------- EVENT BINDINGS ----------
+    document.getElementById('btn-start')?.addEventListener('click', startGame);
+    ui.startNameInput?.addEventListener('keydown', e => { if (e.key === 'Enter') startGame(); });
+    document.getElementById('btn-pause')?.addEventListener('click', togglePause);
+    document.getElementById('btn-resume')?.addEventListener('click', togglePause);
+    document.getElementById('btn-pause-restart')?.addEventListener('click', startGame);
+    document.getElementById('btn-restart')?.addEventListener('click', startGame);
+    document.getElementById('btn-menu')?.addEventListener('click', goToMenu);
+    document.getElementById('btn-go-menu')?.addEventListener('click', goToMenu);
+    ui.saveBtn?.addEventListener('click', () => handleSaveScore());
+    ui.refreshLbBtn?.addEventListener('click', refreshLiveLeaderboard);
+    ui.exportBtn?.addEventListener('click', exportLeaderboardToCSV);
+    ui.exportBtnGo?.addEventListener('click', exportLeaderboardToCSV);
+    ui.btnMute?.addEventListener('click', () => {
+      sound.init();
+      ui.btnMute.textContent = sound.toggleMute() ? '🔇' : '🔊';
+    });
+    ui.clearScoresBtn?.addEventListener('click', () => {
+      saveLeaderboard([]);
+      renderLeaderboard();
+    });
+
+    // Init
+    window.onload = () => {
+      renderLeaderboard();
+      refreshLiveLeaderboard();
+      setInterval(() => {
+        if (gameState === 'menu' && isSheetConfigured()) refreshLiveLeaderboard();
+      }, 15000);
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    };
+  </script>
+</body>
+</html>
